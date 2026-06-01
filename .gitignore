@@ -1,0 +1,9 @@
+# Personal / runtime data — not part of the app
+usage.json
+pins.json
+status.txt
+rates.json
+*.log
+_err.log
+_out.log
+debug.log
