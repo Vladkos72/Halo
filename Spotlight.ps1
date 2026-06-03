@@ -15,7 +15,41 @@ $script:AppName   = 'Halo'
 $script:AppFolder = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:UsageFile = Join-Path $script:AppFolder 'usage.json'
 $script:PinFile   = Join-Path $script:AppFolder 'pins.json'
+$script:ConfigFile = Join-Path $script:AppFolder 'config.json'
 $script:ClipHistory = @()   # in-memory clipboard history (this session only)
+
+# ---- Settings (config.json) ------------------------------------------------
+$script:DefaultConfig = [ordered]@{
+    Placeholder      = 'Search Halo'
+    EnableApps       = $true
+    EnableFiles      = $true
+    EnableSettings   = $true
+    EnableContacts   = $true
+    EnableWeb        = $true
+    EnableCalculator = $true
+    EnableFinance    = $true   # currency / crypto / stocks
+    EnableWeather    = $true
+    EnableTranslate  = $true
+    EnableDictionary = $true
+    EnableClipboard  = $true
+    MaxFiles         = 6
+    TranslateTo      = 'en'
+}
+function Load-Config {
+    $cfg = @{}
+    foreach ($k in $script:DefaultConfig.Keys) { $cfg[$k] = $script:DefaultConfig[$k] }
+    if (Test-Path $script:ConfigFile) {
+        try {
+            $j = Get-Content $script:ConfigFile -Raw | ConvertFrom-Json
+            foreach ($p in $j.PSObject.Properties) { if ($cfg.ContainsKey($p.Name)) { $cfg[$p.Name] = $p.Value } }
+        } catch {}
+    }
+    return $cfg
+}
+function Save-Config {
+    try { [System.IO.File]::WriteAllText($script:ConfigFile, ($script:Config | ConvertTo-Json), [System.Text.UTF8Encoding]::new($false)) } catch {}
+}
+$script:Config = Load-Config
 
 # Log any unhandled terminating error so the app never dies silently.
 trap {
@@ -253,7 +287,7 @@ $Search  = $Window.FindName('SearchBox')
 $Results = $Window.FindName('Results')
 $Hint    = $Window.FindName('Hint')
 $script:CardScale = $Window.FindName('CardScale')
-$Hint.Text = "Hledat v $($script:AppName)"
+$Hint.Text = $script:Config.Placeholder
 
 $script:Window    = $Window
 $script:Search    = $Search
@@ -303,12 +337,12 @@ $script:Crypto = @{
 
 # ---- Unit categories (factor relative to the category's base unit) ---------
 $script:UnitCats = @(
-    @{ Name='délka';    Units=@{ mm=0.001; cm=0.01; dm=0.1; m=1.0; km=1000.0; 'in'=0.0254; inch=0.0254; palec=0.0254; ft=0.3048; feet=0.3048; stopa=0.3048; yd=0.9144; mi=1609.344; mil=1609.344; mile=1609.344; miles=1609.344; nmi=1852.0 } }
-    @{ Name='hmotnost'; Units=@{ mg=0.000001; g=0.001; dkg=0.01; kg=1.0; q=100.0; t=1000.0; oz=0.0283495; lb=0.453592; lbs=0.453592 } }
+    @{ Name='length';   Units=@{ mm=0.001; cm=0.01; dm=0.1; m=1.0; km=1000.0; 'in'=0.0254; inch=0.0254; palec=0.0254; ft=0.3048; feet=0.3048; stopa=0.3048; yd=0.9144; mi=1609.344; mil=1609.344; mile=1609.344; miles=1609.344; nmi=1852.0 } }
+    @{ Name='mass';     Units=@{ mg=0.000001; g=0.001; dkg=0.01; kg=1.0; q=100.0; t=1000.0; oz=0.0283495; lb=0.453592; lbs=0.453592 } }
     @{ Name='data';     Units=@{ b=1.0; kb=1024.0; mb=1048576.0; gb=1073741824.0; tb=1099511627776.0; pb=1125899906842624.0 } }
-    @{ Name='čas';      Units=@{ ms=0.001; s=1.0; sec=1.0; min=60.0; h=3600.0; hod=3600.0; den=86400.0; day=86400.0; days=86400.0; 'týden'=604800.0; week=604800.0 } }
-    @{ Name='rychlost'; Units=@{ 'm/s'=1.0; mps=1.0; 'km/h'=0.277778; kmh=0.277778; mph=0.44704; knot=0.514444; uzel=0.514444 } }
-    @{ Name='objem';    Units=@{ ml=0.001; cl=0.01; dl=0.1; l=1.0; hl=100.0; gal=3.78541; pt=0.473176 } }
+    @{ Name='time';     Units=@{ ms=0.001; s=1.0; sec=1.0; min=60.0; h=3600.0; hod=3600.0; den=86400.0; day=86400.0; days=86400.0; 'týden'=604800.0; week=604800.0 } }
+    @{ Name='speed';    Units=@{ 'm/s'=1.0; mps=1.0; 'km/h'=0.277778; kmh=0.277778; mph=0.44704; knot=0.514444; uzel=0.514444 } }
+    @{ Name='volume';   Units=@{ ml=0.001; cl=0.01; dl=0.1; l=1.0; hl=100.0; gal=3.78541; pt=0.473176 } }
 )
 
 # ---- Async fetch infrastructure (online features; results cached in RAM) ---
@@ -319,14 +353,14 @@ $script:SbWeather = {
     param($city)
     try {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $g = Invoke-RestMethod ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=cs&format=json&name=" + [Uri]::EscapeDataString($city)) -TimeoutSec 8
+        $g = Invoke-RestMethod ("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=" + [Uri]::EscapeDataString($city)) -TimeoutSec 8
         if ($g.results) {
             $la = $g.results[0].latitude; $lo = $g.results[0].longitude; $nm = $g.results[0].name
             $w = Invoke-RestMethod ("https://api.open-meteo.com/v1/forecast?current=temperature_2m,weather_code,wind_speed_10m&latitude=$la&longitude=$lo") -TimeoutSec 8
             $t = $w.current.temperature_2m; $code = [int]$w.current.weather_code; $wind = $w.current.wind_speed_10m
-            $map = @{ 0='jasno';1='skoro jasno';2='polojasno';3='zataženo';45='mlha';48='námraza';51='mrholení';53='mrholení';55='mrholení';61='slabý déšť';63='déšť';65='silný déšť';66='ledový déšť';67='ledový déšť';71='slabé sněžení';73='sněžení';75='silné sněžení';77='sníh';80='přeháňky';81='přeháňky';82='silné přeháňky';85='sněhové přeháňky';86='sněhové přeháňky';95='bouřka';96='bouřka s kroupami';99='silná bouřka' }
+            $map = @{ 0='clear';1='mostly clear';2='partly cloudy';3='overcast';45='fog';48='rime fog';51='drizzle';53='drizzle';55='drizzle';61='light rain';63='rain';65='heavy rain';66='freezing rain';67='freezing rain';71='light snow';73='snow';75='heavy snow';77='snow grains';80='showers';81='showers';82='heavy showers';85='snow showers';86='snow showers';95='thunderstorm';96='thunderstorm with hail';99='heavy thunderstorm' }
             $desc = $map[$code]; if (-not $desc) { $desc = '' }
-            '{0}: {1} °C, {2}, vítr {3} km/h' -f $nm, $t, $desc, $wind
+            '{0}: {1} °C, {2}, wind {3} km/h' -f $nm, $t, $desc, $wind
         }
     } catch {}
 }
@@ -379,8 +413,30 @@ $script:SbDefine = {
         }
         if ($parts.Count -gt 0) {
             $ph = if ($e.phonetic) { "  $($e.phonetic)" } else { '' }
-            "$($e.word)$ph  —  " + ($parts -join '  |  ')
+            "$($e.word)$ph  -  " + ($parts -join '  |  ')
         }
+    } catch {}
+}
+# File search via the Windows Search index (fast). Returns "name`tpath" lines.
+$script:SbFiles = {
+    param($q, $n)
+    try {
+        $like = $q.Replace("'", "''")
+        $cs = "Provider=Search.CollatorDSO;Extended Properties='Application=Windows';"
+        $conn = New-Object System.Data.OleDb.OleDbConnection($cs)
+        $conn.Open()
+        $sql = "SELECT TOP $n System.ItemNameDisplay, System.ItemPathDisplay FROM SYSTEMINDEX " +
+               "WHERE System.ItemNameDisplay LIKE '%$like%' AND System.ItemType <> 'Directory' " +
+               "ORDER BY System.Search.Rank DESC"
+        $cmd = New-Object System.Data.OleDb.OleDbCommand($sql, $conn)
+        $rd = $cmd.ExecuteReader()
+        $out = New-Object System.Collections.Generic.List[string]
+        while ($rd.Read()) {
+            $name = [string]$rd.GetValue(0); $path = [string]$rd.GetValue(1)
+            if ($path) { $out.Add($name + "`t" + $path) }
+        }
+        $rd.Close(); $conn.Close()
+        $out -join "`n"
     } catch {}
 }
 
@@ -510,9 +566,43 @@ function Build-Index {
         @{ Name='Control Panel';  Launch='exe'; Target="$env:WINDIR\System32\control.exe";  Icon="$env:WINDIR\System32\control.exe" }
         @{ Name='Command Prompt'; Launch='exe'; Target="$env:WINDIR\System32\cmd.exe";      Icon="$env:WINDIR\System32\cmd.exe" }
         @{ Name='Settings';       Launch='uri'; Target='ms-settings:';                      Icon="$env:WINDIR\ImmersiveControlPanel\SystemSettings.exe" }
+        @{ Name='Halo Settings';  Launch='halo-settings'; Target='';                        Icon="$env:WINDIR\explorer.exe" }
     )
     foreach ($b in $builtins) {
-        if ($b.Launch -eq 'uri' -or (Test-Path $b.Target)) { & $add $b.Name $b.Launch $b.Target $b.Icon 'System' }
+        if ($b.Launch -in @('uri','halo-settings') -or (Test-Path $b.Target)) { & $add $b.Name $b.Launch $b.Target $b.Icon 'System' }
+    }
+
+    # Windows Settings pages (ms-settings:) so "bluetooth", "wi-fi", "display"... jump straight in.
+    if ($script:Config.EnableSettings) {
+        $settingsIcon = "$env:WINDIR\ImmersiveControlPanel\SystemSettings.exe"
+        $pages = @(
+            @{ N='Bluetooth';          U='ms-settings:bluetooth' }
+            @{ N='Wi-Fi';              U='ms-settings:network-wifi' }
+            @{ N='Network & Internet'; U='ms-settings:network-status' }
+            @{ N='Airplane Mode';      U='ms-settings:network-airplanemode' }
+            @{ N='Display';            U='ms-settings:display' }
+            @{ N='Night Light';        U='ms-settings:nightlight' }
+            @{ N='Sound';              U='ms-settings:sound' }
+            @{ N='Notifications';      U='ms-settings:notifications' }
+            @{ N='Power & Battery';    U='ms-settings:powersleep' }
+            @{ N='Storage';            U='ms-settings:storagesense' }
+            @{ N='Bluetooth & Devices';U='ms-settings:devices' }
+            @{ N='Mouse';              U='ms-settings:mousetouchpad' }
+            @{ N='Keyboard';           U='ms-settings:keyboard' }
+            @{ N='Personalization';    U='ms-settings:personalization' }
+            @{ N='Background';         U='ms-settings:personalization-background' }
+            @{ N='Themes';             U='ms-settings:themes' }
+            @{ N='Taskbar';            U='ms-settings:taskbar' }
+            @{ N='Apps & Features';    U='ms-settings:appsfeatures' }
+            @{ N='Default Apps';       U='ms-settings:defaultapps' }
+            @{ N='Date & Time';        U='ms-settings:dateandtime' }
+            @{ N='Language & Region';  U='ms-settings:regionlanguage' }
+            @{ N='Accounts';           U='ms-settings:yourinfo' }
+            @{ N='Windows Update';     U='ms-settings:windowsupdate' }
+            @{ N='Privacy & Security'; U='ms-settings:privacy' }
+            @{ N='About This PC';      U='ms-settings:about' }
+        )
+        foreach ($pg in $pages) { & $add $pg.N 'uri' $pg.U $settingsIcon 'Windows setting' }
     }
 
     # Map: app name -> Start Menu .lnk (gives real icons & a dependable launch path)
@@ -574,6 +664,28 @@ function Build-Index {
 }
 $script:Index = Build-Index
 
+# ---- Contacts (Windows Contacts folder: %USERPROFILE%\Contacts\*.contact) ---
+function Build-Contacts {
+    $list = New-Object System.Collections.Generic.List[object]
+    try {
+        $dir = Join-Path $env:USERPROFILE 'Contacts'
+        if (Test-Path $dir) {
+            foreach ($f in (Get-ChildItem $dir -Filter *.contact -File -ErrorAction SilentlyContinue)) {
+                try {
+                    [xml]$x = Get-Content $f.FullName -Raw
+                    $name = $f.BaseName
+                    $email = $null
+                    foreach ($node in $x.GetElementsByTagName('c:Address')) { if ($node.InnerText -match '@') { $email = $node.InnerText.Trim(); break } }
+                    if (-not $email) { foreach ($node in $x.SelectNodes('//*')) { if ($node.InnerText -match '^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$') { $email = $node.InnerText.Trim(); break } } }
+                    if ($email) { $list.Add([pscustomobject]@{ Name=$name; NameLower=$name.ToLower(); Email=$email }) }
+                } catch {}
+            }
+        }
+    } catch {}
+    return $list
+}
+$script:Contacts = if ($script:Config.EnableContacts) { Build-Contacts } else { New-Object System.Collections.Generic.List[object] }
+
 # ============================================================================
 #  Item builders
 # ============================================================================
@@ -588,8 +700,7 @@ function New-AppItem($entry) {
     $icon = switch ($entry.Launch) {
         'exe'        { Get-FileIcon $entry.IconRef }
         'appsfolder' { Get-UwpIcon  $entry.Target }
-        'uri'        { if ($entry.IconRef) { Get-FileIcon $entry.IconRef } else { $null } }
-        default      { $null }
+        default      { if ($entry.IconRef) { Get-FileIcon $entry.IconRef } else { $null } }
     }
     if (-not $icon) { $icon = Get-GenericIcon }
     $it.Icon     = $icon
@@ -716,7 +827,7 @@ function Try-Currency([string]$q) {
     if (-not (Rates-Fresh)) {
         Start-RatesFetch
         if (-not $script:Rates) {
-            return ,(New-InfoItem 'Načítám aktuální kurzy…' "$amt $src  (živý kurz z internetu)")
+            return ,(New-InfoItem 'Fetching live rates...' "$amt $src  (live from the internet)")
         }
         # have older rates -> show them now, the background refresh will update
     }
@@ -770,7 +881,7 @@ function Try-Units([string]$q) {
         $v = Convert-Temp $amt $t1 $t2
         if ($null -eq $v) { return $null }
         return (New-CalcItem ("$(Format-Num $v) " + [char]0x00B0 + $t2.ToUpper()) `
-                             ("$amt " + [char]0x00B0 + "$($t1.ToUpper()) = $(Format-Num $v) " + [char]0x00B0 + "$($t2.ToUpper())   (Enter = kopírovat)") `
+                             ("$amt " + [char]0x00B0 + "$($t1.ToUpper()) = $(Format-Num $v) " + [char]0x00B0 + "$($t2.ToUpper())   (Enter to copy)") `
                              (Inv $v))
     }
     foreach ($cat in $script:UnitCats) {
@@ -789,7 +900,7 @@ function Try-Percent([string]$q) {
     $p = [double]($m.Groups[1].Value.Replace(',', '.'))
     $base = [double]($m.Groups[2].Value.Replace(',', '.'))
     $v = $base * $p / 100
-    return (New-CalcItem "$(Format-Num $v)" "$($m.Groups[1].Value) % z $($m.Groups[2].Value)   (Enter = kopírovat)" (Inv $v))
+    return (New-CalcItem "$(Format-Num $v)" "$($m.Groups[1].Value)% of $($m.Groups[2].Value)   (Enter to copy)" (Inv $v))
 }
 
 function Try-Date([string]$q) {
@@ -812,9 +923,9 @@ function Try-Date([string]$q) {
         default { $d = $null }
     }
     if (-not $d) { return $null }
-    $cz = [Globalization.CultureInfo]::GetCultureInfo('cs-CZ')
-    $disp = $d.ToString('dddd d. MMMM yyyy', $cz)
-    return (New-CalcItem $disp "$q   (Enter = kopírovat)" ($d.ToString('yyyy-MM-dd')))
+    $en = [Globalization.CultureInfo]::GetCultureInfo('en-US')
+    $disp = $d.ToString('dddd, MMMM d, yyyy', $en)
+    return (New-CalcItem $disp "$q   (Enter to copy)" ($d.ToString('yyyy-MM-dd')))
 }
 
 # ============================================================================
@@ -852,21 +963,22 @@ function Async-Get([string]$key, [scriptblock]$sb, $argv, [int]$ttl) {
 function Get-WeatherItem([string]$city) {
     $r = Async-Get ("weather:" + $city.ToLower()) $script:SbWeather @($city) 600
     switch ($r.Status) {
-        'ready'   { return (New-AsyncItem $r.Value 'Počasí — Open-Meteo' 'info' $null) }
-        'empty'   { return (New-AsyncItem "Počasí: město „$city`" nenalezeno" 'Zkus jiný název' 'info' $null) }
-        default   { return (New-AsyncItem "Načítám počasí pro „$city`"…" 'Open-Meteo' 'info' $null) }
+        'ready'   { return (New-AsyncItem $r.Value 'Weather - Open-Meteo' 'info' $null) }
+        'empty'   { return (New-AsyncItem "City `"$city`" not found" 'Try another name' 'info' $null) }
+        default   { return (New-AsyncItem "Getting weather for `"$city`"..." 'Open-Meteo' 'info' $null) }
     }
 }
 function Get-TranslateItem([string]$rest) {
-    $lang = 'cs'; $text = $rest
+    $lang = [string]$script:Config.TranslateTo; if (-not $lang) { $lang = 'en' }
+    $text = $rest
     $mm = [regex]::Match($rest, '^(.*\S)\s+(?:to|do|na)\s+([a-zA-Z]{2})$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
     if ($mm.Success) { $text = $mm.Groups[1].Value.Trim(); $lang = $mm.Groups[2].Value.ToLower() }
-    if (-not $text) { return (New-AsyncItem 'Překlad' 'Napiš: tr <text> to <jazyk>' 'info' $null) }
+    if (-not $text) { return (New-AsyncItem 'Translate' 'Type: tr <text> to <lang>' 'info' $null) }
     $r = Async-Get ("tr:$lang`:" + $text.ToLower()) $script:SbTranslate @($text, $lang) 3600
     switch ($r.Status) {
-        'ready'   { return (New-AsyncItem $r.Value "překlad → $($lang.ToUpper())   (Enter = kopírovat)" 'conv' $r.Value) }
-        'empty'   { return (New-AsyncItem "Překlad se nezdařil" "„$text`" → $($lang.ToUpper())" 'info' $null) }
-        default   { return (New-AsyncItem "Překládám „$text`" → $($lang.ToUpper())…" 'Google Translate' 'info' $null) }
+        'ready'   { return (New-AsyncItem $r.Value "translation -> $($lang.ToUpper())   (Enter to copy)" 'conv' $r.Value) }
+        'empty'   { return (New-AsyncItem "Translation failed" "`"$text`" -> $($lang.ToUpper())" 'info' $null) }
+        default   { return (New-AsyncItem "Translating `"$text`" -> $($lang.ToUpper())..." 'Google Translate' 'info' $null) }
     }
 }
 function Get-PriceItem([string]$q) {
@@ -875,8 +987,8 @@ function Get-PriceItem([string]$q) {
     if ($script:Crypto.ContainsKey($k)) {
         $r = Async-Get ("crypto:$k") $script:SbCrypto @($script:Crypto[$k], $k) 60
         switch ($r.Status) {
-            'ready'   { return (New-AsyncItem $r.Value 'krypto — CoinGecko' 'info' $null) }
-            'loading' { return (New-AsyncItem "Načítám kurz $($k.ToUpper())…" 'CoinGecko' 'info' $null) }
+            'ready'   { return (New-AsyncItem $r.Value 'Crypto - CoinGecko' 'info' $null) }
+            'loading' { return (New-AsyncItem "Getting $($k.ToUpper()) price..." 'CoinGecko' 'info' $null) }
             default   { return $null }
         }
     }
@@ -885,7 +997,7 @@ function Get-PriceItem([string]$q) {
         foreach ($e in $script:Index) { if ($e.NameLower.StartsWith($k)) { return $null } }
         $r = Async-Get ("stock:$k") $script:SbStock @($k) 60
         switch ($r.Status) {
-            'ready'   { return (New-AsyncItem $r.Value 'akcie — Yahoo Finance' 'info' $null) }
+            'ready'   { return (New-AsyncItem $r.Value 'Stock - Yahoo Finance' 'info' $null) }
             'loading' { return $null }   # don't flash a loader for every short word
             default   { return $null }
         }
@@ -895,10 +1007,47 @@ function Get-PriceItem([string]$q) {
 function Get-DefineItem([string]$word) {
     $r = Async-Get ("def:" + $word.ToLower()) $script:SbDefine @($word) 86400
     switch ($r.Status) {
-        'ready'   { return (New-AsyncItem $r.Value "Definice (EN) — Enter zkopíruje" 'conv' $r.Value) }
-        'empty'   { return (New-AsyncItem "Definice nenalezena: „$word`"" 'Slovník zná jen anglická slova' 'info' $null) }
-        default   { return (New-AsyncItem "Hledám definici „$word`"…" 'dictionaryapi.dev' 'info' $null) }
+        'ready'   { return (New-AsyncItem $r.Value "Definition (EN) - Enter to copy" 'conv' $r.Value) }
+        'empty'   { return (New-AsyncItem "No definition for `"$word`"" 'Dictionary is English only' 'info' $null) }
+        default   { return (New-AsyncItem "Looking up `"$word`"..." 'dictionaryapi.dev' 'info' $null) }
     }
+}
+function Get-FileResults([string]$q) {
+    if (-not $script:Config.EnableFiles -or $q.Length -lt 3) { return @() }
+    $r = Async-Get ("files:" + $q.ToLower()) $script:SbFiles @($q, [int]$script:Config.MaxFiles) 45
+    if ($r.Status -ne 'ready' -or [string]::IsNullOrWhiteSpace($r.Value)) { return @() }
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($line in ($r.Value -split "`n")) {
+        $parts = $line -split "`t", 2
+        if ($parts.Count -lt 2) { continue }
+        $path = $parts[1]
+        $it = New-Object SpotItem
+        $it.Name = $parts[0]
+        $it.Subtitle = (Split-Path $path -Parent)
+        $it.Kind = 'file'; $it.Launch = 'exe'; $it.Target = $path
+        $it.Icon = Get-FileIcon $path
+        if (-not $it.Icon) { $it.Icon = Get-GenericIcon }
+        $items.Add($it)
+    }
+    return ,$items.ToArray()
+}
+function Get-ContactResults([string]$q) {
+    if (-not $script:Config.EnableContacts -or $script:Contacts.Count -eq 0 -or $q.Length -lt 2) { return @() }
+    $ql = $q.ToLower()
+    $items = New-Object System.Collections.Generic.List[object]
+    foreach ($c in $script:Contacts) {
+        if ($c.NameLower.Contains($ql) -or $c.Email.ToLower().Contains($ql)) {
+            $it = New-Object SpotItem
+            $it.Name = $c.Name
+            $it.Subtitle = "$($c.Email)  -  Enter to email"
+            $it.Kind = 'contact'; $it.Target = "mailto:$($c.Email)"
+            $it.Icon = Get-GenericIcon
+            $items.Add($it)
+            if ($items.Count -ge 4) { break }
+        }
+    }
+    if ($items.Count -eq 0) { return @() }
+    return ,$items.ToArray()
 }
 
 # ============================================================================
@@ -933,7 +1082,7 @@ function Get-ClipItems([string]$filter) {
     $src = @($script:ClipHistory)
     if ($filter) { $src = @($src | Where-Object { $_ -like "*$filter*" }) }
     if (@($src).Count -eq 0) {
-        return ,(New-InfoItem 'Schránka je prázdná' 'Zkopíruj něco (Ctrl+C) a napiš clip')
+        return ,(New-InfoItem 'Clipboard is empty' 'Copy something (Ctrl+C), then type clip')
     }
     $list = New-Object System.Collections.Generic.List[object]
     foreach ($t in $src) {
@@ -941,7 +1090,7 @@ function Get-ClipItems([string]$filter) {
         if ($oneLine.Length -gt 90) { $oneLine = $oneLine.Substring(0, 90) + '…' }
         $it = New-Object SpotItem
         $it.Name = $oneLine
-        $it.Subtitle = 'Schránka — Enter zkopíruje zpět'
+        $it.Subtitle = 'Clipboard - Enter to copy back'
         $it.Kind = 'conv'
         $it.Target = $t
         $it.Icon = Get-GenericIcon
@@ -1055,32 +1204,43 @@ function Get-Results([string]$q) {
         if ($p) { return ,(New-SearchItem $p.Name $p.Url $pm.Groups[2].Value.Trim()) }
     }
 
-    # weather: "počasí praha"
-    $wm = [regex]::Match($q, '^(?:po[cč]as[ií]|weather)\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($wm.Success) { return ,(Get-WeatherItem $wm.Groups[1].Value.Trim()) }
+    # weather: "weather london" / "počasí praha"
+    if ($script:Config.EnableWeather) {
+        $wm = [regex]::Match($q, '^(?:weather|po[cč]as[ií])\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($wm.Success) { return ,(Get-WeatherItem $wm.Groups[1].Value.Trim()) }
+    }
 
     # translate: "tr hello to cs"
-    $tm = [regex]::Match($q, '^tr\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($tm.Success) { return ,(Get-TranslateItem $tm.Groups[1].Value.Trim()) }
+    if ($script:Config.EnableTranslate) {
+        $tm = [regex]::Match($q, '^tr\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($tm.Success) { return ,(Get-TranslateItem $tm.Groups[1].Value.Trim()) }
+    }
 
     # clipboard history: "clip" or "clip <filter>"
-    $clm = [regex]::Match($q, '^clip(?:board)?\b\s*(.*)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($clm.Success) { return ,(@(Get-ClipItems $clm.Groups[1].Value.Trim())) }
+    if ($script:Config.EnableClipboard) {
+        $clm = [regex]::Match($q, '^clip(?:board)?\b\s*(.*)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($clm.Success) { return ,(@(Get-ClipItems $clm.Groups[1].Value.Trim())) }
+    }
 
     # dictionary definition: "def serendipity"
-    $dm = [regex]::Match($q, '^def(?:ine)?\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-    if ($dm.Success) { return ,(Get-DefineItem $dm.Groups[1].Value.Trim()) }
+    if ($script:Config.EnableDictionary) {
+        $dm = [regex]::Match($q, '^def(?:ine)?\s+(.+)$', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if ($dm.Success) { return ,(Get-DefineItem $dm.Groups[1].Value.Trim()) }
+    }
 
     # fuzzy / abbreviation app matching (pinned favourites get boosted to the very top)
     $ql = $q.ToLower()
-    $scored = foreach ($a in $script:Index) {
-        $sc = Get-MatchScore $a.NameLower $a.Initials $ql
-        if ($null -ne $sc) {
-            if ($script:Pins -contains $a.NameLower) { $sc = -1 }
-            [pscustomobject]@{ A = $a; S = $sc; L = $a.Name.Length }
+    $top = @()
+    if ($script:Config.EnableApps) {
+        $scored = foreach ($a in $script:Index) {
+            $sc = Get-MatchScore $a.NameLower $a.Initials $ql
+            if ($null -ne $sc) {
+                if ($script:Pins -contains $a.NameLower) { $sc = -1 }
+                [pscustomobject]@{ A = $a; S = $sc; L = $a.Name.Length }
+            }
         }
+        $top = @($scored | Sort-Object S, L, @{ Expression = { $_.A.Name } } | Select-Object -First 8)
     }
-    $top = $scored | Sort-Object S, L, @{ Expression = { $_.A.Name } } | Select-Object -First 8
 
     # Strong app matches (query is a prefix / whole word of the name) go to the very top;
     # weaker fuzzy matches stay below the calculator/currency/etc. results.
@@ -1089,14 +1249,22 @@ function Get-Results([string]$q) {
 
     $list = New-Object System.Collections.Generic.List[object]
     foreach ($t in $strong) { $list.Add((New-AppItem $t.A)) }
-    $m  = Try-Math $q;     if ($null -ne $m) { $list.Add((New-MathItem $q $m)) }
-    $u  = Try-Units $q;    if ($u)  { $list.Add($u) }
-    $pc = Try-Percent $q;  if ($pc) { $list.Add($pc) }
-    $dt = Try-Date $q;     if ($dt) { $list.Add($dt) }
-    $c  = Try-Currency $q; if ($c)  { foreach ($x in $c) { $list.Add($x) } }
-    $pr = Get-PriceItem $q; if ($pr) { $list.Add($pr) }
+    if ($script:Config.EnableCalculator) {
+        $m  = Try-Math $q;     if ($null -ne $m) { $list.Add((New-MathItem $q $m)) }
+        $u  = Try-Units $q;    if ($u)  { $list.Add($u) }
+        $pc = Try-Percent $q;  if ($pc) { $list.Add($pc) }
+        $dt = Try-Date $q;     if ($dt) { $list.Add($dt) }
+    }
+    if ($script:Config.EnableFinance) {
+        $c  = Try-Currency $q; if ($c)  { foreach ($x in $c) { $list.Add($x) } }
+        $pr = Get-PriceItem $q; if ($pr) { $list.Add($pr) }
+    }
+    foreach ($cn in @(Get-ContactResults $q)) { $list.Add($cn) }
+    foreach ($fl in @(Get-FileResults $q))    { $list.Add($fl) }
     foreach ($t in $weak) { $list.Add((New-AppItem $t.A)) }
-    foreach ($p in $script:DefaultSearch) { $list.Add((New-SearchItem $p.Name $p.Url $q)) }
+    if ($script:Config.EnableWeb) {
+        foreach ($p in $script:DefaultSearch) { $list.Add((New-SearchItem $p.Name $p.Url $q)) }
+    }
     return ,$list.ToArray()
 }
 
@@ -1120,20 +1288,22 @@ function Invoke-Item2($item) {
     if ($item.Kind -eq 'info') { return }     # placeholder, not actionable
     try {
         switch ($item.Kind) {
-            'web'  { Start-Process $item.Target }
-            'math' { Set-Clipboard -Value $item.Target }
-            'conv' { Set-Clipboard -Value $item.Target }
+            'web'     { Start-Process $item.Target }
+            'math'    { Set-Clipboard -Value $item.Target }
+            'conv'    { Set-Clipboard -Value $item.Target }
+            'contact' { Start-Process $item.Target }                 # mailto:
+            'file'    { Start-Process -FilePath $item.Target }       # open with default app
             default {
                 switch ($item.Launch) {
-                    'appsfolder' { Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($item.Target)" }
-                    'uri'        { Start-Process $item.Target }
-                    default      { Start-Process -FilePath $item.Target }
+                    'halo-settings' { Open-Settings }
+                    'appsfolder'    { Start-Process 'explorer.exe' -ArgumentList "shell:AppsFolder\$($item.Target)"; Bump-Usage $item.Name }
+                    'uri'           { Start-Process $item.Target; Bump-Usage $item.Name }
+                    default         { Start-Process -FilePath $item.Target; Bump-Usage $item.Name }
                 }
-                Bump-Usage $item.Name
             }
         }
     } catch {
-        [System.Windows.MessageBox]::Show("Nelze spustit: $($item.Name)`n$($_.Exception.Message)",
+        [System.Windows.MessageBox]::Show("Couldn't open: $($item.Name)`n$($_.Exception.Message)",
             $script:AppName, 'OK', 'Warning') | Out-Null
     }
     Hide-Spotlight
@@ -1419,16 +1589,20 @@ if ($SelfTest) {
     $pin0 = (FlatFirst (Get-Recommendations))[0].Name
     $pinTop = (FlatFirst (Get-Results 'claude'))[0].Name
     $script:Pins = @(); $script:RecCache = $null
+    $btSet = (FlatFirst (Get-Results 'bluetooth')) | Where-Object { $_.Launch -eq 'uri' -and $_.Target -like 'ms-settings:*' } | Select-Object -First 1
+    $btStr = if ($btSet) { "$($btSet.Name) -> $($btSet.Target)" } else { 'n/a' }
+    $filesRaw = & $script:SbFiles 'report' 5
+    $filesStr = if ($filesRaw) { "ok ($((@($filesRaw -split "`n")).Count) lines)" } else { 'none/empty' }
     # robustness battery — no input may throw
     $battery = @('', ' ', 'a', 'ch', 'claude', '7/2', '2+2*3', '100 km to mil', '2 gb to mb',
                  '20 c to f', '20% z 1500', 'dnes + 30 dní', 'zítra - 2 týdny', 'btc', 'aapl',
                  'tr hello to cs', 'tr ahoj', 'počasí praha', 'vsc', 'g test', '((', '50%', '/0',
                  '1e999', 'café', '   spaces   ', '???', 'kg', '100', 'clip', 'clipboard', 'clip foo',
-                 'def serendipity', 'def', 'define cat')
+                 'def serendipity', 'def', 'define cat', 'bluetooth', 'wifi', 'report', 'halo settings')
     $thrown = @()
     foreach ($b in $battery) { try { $null = Get-Results $b } catch { $thrown += "$b => $($_.Exception.Message)" } }
     $batStr = if ($thrown.Count -eq 0) { "PASS ($($battery.Count) inputs)" } else { "FAIL: " + ($thrown -join ' | ') }
-    "SELFTEST OK | idx=$($script:Index.Count) | battery=$batStr | 2GB=$uStr | pct=$pcStr | date=$dtStr | fuzzy(vsc)='$fz' | crypto='$cr' | tr='$trn' | weather='$wx' | def='$def' | clip0='$clip0' | pinRec0='$pin0' | pinTop='$pinTop' | claude=$clStr | reg=$ok"
+    "SELFTEST OK | idx=$($script:Index.Count) | battery=$batStr | settings='$btStr' | files=$filesStr | contacts=$($script:Contacts.Count) | 2GB=$uStr | date=$dtStr | fuzzy(vsc)='$fz' | crypto='$cr' | tr='$trn' | def='$($def.Substring(0,[Math]::Min(30,$def.Length)))' | clip0='$clip0' | pinTop='$pinTop' | reg=$ok"
     try { [SpotNative]::UnregisterHotKey($script:Handle, $script:HotkeyId) | Out-Null } catch {}
     return
 }
@@ -1446,6 +1620,101 @@ try {
 } catch {}
 
 # ============================================================================
+#  Settings window
+# ============================================================================
+function Apply-Config {
+    $script:Hint.Text = [string]$script:Config.Placeholder
+    $script:IconCache = @{}
+    $script:RecCache  = $null
+    $script:Index = Build-Index
+    $script:Contacts = if ($script:Config.EnableContacts) { Build-Contacts } else { New-Object System.Collections.Generic.List[object] }
+    try { $null = Get-Recommendations } catch {}
+}
+function Open-Settings {
+    try { if ($script:SettingsWin -and $script:SettingsWin.IsVisible) { $script:SettingsWin.Activate() | Out-Null; return } } catch {}
+    $sx = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Halo Settings" Width="470" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Background="#FFF5F6FA"
+        FontFamily="Segoe UI Variable Text, Segoe UI" UseLayoutRounding="True">
+  <StackPanel Margin="24">
+    <TextBlock Text="Halo Settings" FontSize="22" FontWeight="SemiBold" Foreground="#FF1C1C1E" Margin="0,0,0,16"/>
+    <TextBlock Text="PLACEHOLDER TEXT" FontSize="11" Foreground="#FF8E8E93" Margin="0,0,0,4"/>
+    <TextBox Name="TbPlaceholder" FontSize="14" Padding="7,5" Background="White" BorderBrush="#FFD0D0D6"/>
+    <TextBlock Text="SEARCH SOURCES" FontSize="11" Foreground="#FF8E8E93" Margin="0,18,0,6"/>
+    <UniformGrid Columns="2">
+      <CheckBox Name="CkApps" Content="Applications" Margin="0,4"/>
+      <CheckBox Name="CkFiles" Content="Files (index)" Margin="0,4"/>
+      <CheckBox Name="CkSettings" Content="Settings pages" Margin="0,4"/>
+      <CheckBox Name="CkContacts" Content="Contacts / email" Margin="0,4"/>
+      <CheckBox Name="CkCalc" Content="Calculator &amp; units" Margin="0,4"/>
+      <CheckBox Name="CkFinance" Content="Currency / crypto / stocks" Margin="0,4"/>
+      <CheckBox Name="CkWeather" Content="Weather" Margin="0,4"/>
+      <CheckBox Name="CkTranslate" Content="Translator" Margin="0,4"/>
+      <CheckBox Name="CkDictionary" Content="Dictionary" Margin="0,4"/>
+      <CheckBox Name="CkClipboard" Content="Clipboard history" Margin="0,4"/>
+      <CheckBox Name="CkWeb" Content="Web search" Margin="0,4"/>
+    </UniformGrid>
+    <Grid Margin="0,16,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" Margin="0,0,8,0">
+        <TextBlock Text="MAX FILE RESULTS" FontSize="11" Foreground="#FF8E8E93" Margin="0,0,0,4"/>
+        <TextBox Name="TbMaxFiles" FontSize="14" Padding="7,5" Background="White" BorderBrush="#FFD0D0D6"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Margin="8,0,0,0">
+        <TextBlock Text="DEFAULT TRANSLATE LANGUAGE" FontSize="11" Foreground="#FF8E8E93" Margin="0,0,0,4"/>
+        <TextBox Name="TbTranslate" FontSize="14" Padding="7,5" Background="White" BorderBrush="#FFD0D0D6"/>
+      </StackPanel>
+    </Grid>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+      <Button Name="BtnSave" Content="Save" Width="96" Height="32" Margin="0,0,8,0"/>
+      <Button Name="BtnCancel" Content="Cancel" Width="96" Height="32"/>
+    </StackPanel>
+  </StackPanel>
+</Window>
+'@
+    $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader ([xml]$sx)))
+    $script:SettingsWin = $w
+    $w.FindName('TbPlaceholder').Text = [string]$script:Config.Placeholder
+    $w.FindName('TbMaxFiles').Text    = [string]$script:Config.MaxFiles
+    $w.FindName('TbTranslate').Text   = [string]$script:Config.TranslateTo
+    $w.FindName('CkApps').IsChecked       = [bool]$script:Config.EnableApps
+    $w.FindName('CkFiles').IsChecked      = [bool]$script:Config.EnableFiles
+    $w.FindName('CkSettings').IsChecked   = [bool]$script:Config.EnableSettings
+    $w.FindName('CkContacts').IsChecked   = [bool]$script:Config.EnableContacts
+    $w.FindName('CkCalc').IsChecked       = [bool]$script:Config.EnableCalculator
+    $w.FindName('CkFinance').IsChecked    = [bool]$script:Config.EnableFinance
+    $w.FindName('CkWeather').IsChecked    = [bool]$script:Config.EnableWeather
+    $w.FindName('CkTranslate').IsChecked  = [bool]$script:Config.EnableTranslate
+    $w.FindName('CkDictionary').IsChecked = [bool]$script:Config.EnableDictionary
+    $w.FindName('CkClipboard').IsChecked  = [bool]$script:Config.EnableClipboard
+    $w.FindName('CkWeb').IsChecked        = [bool]$script:Config.EnableWeb
+    $w.FindName('BtnCancel').Add_Click({ $script:SettingsWin.Close() })
+    $w.FindName('BtnSave').Add_Click({
+        $sw = $script:SettingsWin
+        $pl = $sw.FindName('TbPlaceholder').Text; if ($pl) { $script:Config.Placeholder = $pl }
+        $script:Config.EnableApps       = [bool]$sw.FindName('CkApps').IsChecked
+        $script:Config.EnableFiles      = [bool]$sw.FindName('CkFiles').IsChecked
+        $script:Config.EnableSettings   = [bool]$sw.FindName('CkSettings').IsChecked
+        $script:Config.EnableContacts   = [bool]$sw.FindName('CkContacts').IsChecked
+        $script:Config.EnableCalculator = [bool]$sw.FindName('CkCalc').IsChecked
+        $script:Config.EnableFinance    = [bool]$sw.FindName('CkFinance').IsChecked
+        $script:Config.EnableWeather    = [bool]$sw.FindName('CkWeather').IsChecked
+        $script:Config.EnableTranslate  = [bool]$sw.FindName('CkTranslate').IsChecked
+        $script:Config.EnableDictionary = [bool]$sw.FindName('CkDictionary').IsChecked
+        $script:Config.EnableClipboard  = [bool]$sw.FindName('CkClipboard').IsChecked
+        $script:Config.EnableWeb        = [bool]$sw.FindName('CkWeb').IsChecked
+        $mf = 6; [void][int]::TryParse([string]$sw.FindName('TbMaxFiles').Text, [ref]$mf); $script:Config.MaxFiles = [Math]::Max(1, [Math]::Min(20, $mf))
+        $tl = ([string]$sw.FindName('TbTranslate').Text).Trim(); if ($tl.Length -ge 2) { $script:Config.TranslateTo = $tl.Substring(0,2).ToLower() }
+        Save-Config
+        Apply-Config
+        $sw.Close()
+    })
+    $w.Show(); $w.Activate() | Out-Null
+}
+
+# ============================================================================
 #  Tray icon
 # ============================================================================
 $notify = New-Object System.Windows.Forms.NotifyIcon
@@ -1454,20 +1723,17 @@ $notify.Text = "$($script:AppName)  ($($script:HotkeyLabel))"
 $notify.Visible = $true
 
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
-$miOpen = $menu.Items.Add("Otevřít  ($($script:HotkeyLabel))")
-$miReindex = $menu.Items.Add('Znovu načíst aplikace')
+$miOpen = $menu.Items.Add("Open  ($($script:HotkeyLabel))")
+$miSettings = $menu.Items.Add('Settings...')
+$miReindex = $menu.Items.Add('Reload apps')
 $null = $menu.Items.Add('-')
-$miExit = $menu.Items.Add('Ukončit')
+$miExit = $menu.Items.Add('Quit')
 $notify.ContextMenuStrip = $menu
 
 $miOpen.Add_Click({ Show-Spotlight })
 $notify.Add_DoubleClick({ Show-Spotlight })
-$miReindex.Add_Click({
-    $script:IconCache = @{}
-    $script:RecCache  = $null
-    $script:Index = Build-Index
-    try { $null = Get-Recommendations } catch {}
-})
+$miSettings.Add_Click({ Open-Settings })
+$miReindex.Add_Click({ Apply-Config })
 
 $script:Dispatcher = [System.Windows.Threading.Dispatcher]::CurrentDispatcher
 $miExit.Add_Click({
@@ -1484,8 +1750,8 @@ try {
         Set-Content -Path (Join-Path $script:AppFolder 'status.txt') -Encoding UTF8
 } catch {}
 
-$notify.BalloonTipTitle = "$($script:AppName) běží"
-$notify.BalloonTipText  = "Stiskni $($script:HotkeyLabel) pro otevření."
+$notify.BalloonTipTitle = "$($script:AppName) is running"
+$notify.BalloonTipText  = "Press $($script:HotkeyLabel) to open."
 $notify.ShowBalloonTip(3000)
 
 # ============================================================================

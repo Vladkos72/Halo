@@ -7,18 +7,21 @@ A premium, macOS-Spotlight-style launcher for Windows, built in pure **PowerShel
 ## ✨ Features
 
 - 🚀 **App launcher** — every app from the Start menu (Win32 **and** Store/UWP), with real icons
+- 📁 **File search** — finds documents, photos, music… via the Windows Search index
+- ⚙️ **Settings pages** — type `bluetooth`, `wi-fi`, `display`, `night light`… to jump straight into Windows Settings
+- 👤 **Contacts / email** — search your Windows contacts; Enter opens a new email (`mailto:`)
 - 🔮 **Fuzzy search & abbreviations** — `vsc` → Visual Studio Code, `chr` → Chrome, typo tolerance
 - ⭐ **Recommendations** — usage-ranked, learns what you open most
 - 📌 **Pinned favourites** — `Ctrl + P` pins an app to the top (persists)
-- 🧮 **Calculator on steroids** — math, units (`100 km to mil`, `2 GB to MB`), percentages (`20% z 1500`), dates (`dnes + 30 dní`), temperatures
+- 🧮 **Calculator on steroids** — math, units (`100 km to mil`, `2 GB to MB`), percentages (`20% of 1500`), dates (`today + 30 days`), temperatures
 - 💱 **Live currency** — `100 usd`, `50 eur to czk`
 - 🪙 **Crypto** — `btc`, `eth`, … &nbsp; 📈 **Stocks** — `aapl`, `tsla`, …
-- 🌤️ **Weather** — `počasí praha`, `weather london`
+- 🌤️ **Weather** — `weather london`
 - 🌍 **Translator** — `tr hello to cs`
 - 📖 **Dictionary** — `def serendipity`
 - 📋 **Clipboard history** — `clip` (RAM-only, this session)
 - 🌐 **Web search providers** — Google / YouTube / Wikipedia, plus prefixes `yt`, `wiki`, `gh`, `maps`, `ddg`
-- ⚙️ **Settings** — opens Windows Settings via `ms-settings:`
+- 🎛️ **Settings panel** — tray → **Settings…** (or type `halo settings`): customize the placeholder text and toggle every search source
 - 🎨 **Liquid-glass design** — translucent light theme, DPI-sharp, smooth fade + spring open animation
 
 ## ⌨️ Shortcuts
